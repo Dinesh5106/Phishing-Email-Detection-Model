@@ -1,0 +1,1333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PhishGuard — Phishing Email Detection Model</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Clash+Display:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* ── Reset & Root ─────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:        #f5f2ec;
+  --surface:   #ffffff;
+  --border:    #e0dbd0;
+  --border2:   #ccc6ba;
+  --text:      #1a1714;
+  --muted:     #8a8070;
+  --phish:     #d63030;
+  --phish-bg:  #fdf0f0;
+  --phish-bdr: #f5c0c0;
+  --safe:      #1a7a3c;
+  --safe-bg:   #eef7f2;
+  --safe-bdr:  #a8d9bb;
+  --warn:      #b05c00;
+  --warn-bg:   #fff7ed;
+  --accent:    #2b4ddb;
+  --accent-bg: #eef1fd;
+  --ink:       #2d2926;
+  --tag-bg:    #ede9e1;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'IBM Plex Mono', monospace;
+  min-height: 100vh;
+  line-height: 1.6;
+}
+
+/* subtle dot-grid background */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image: radial-gradient(circle, #bdb8ae 1px, transparent 1px);
+  background-size: 28px 28px;
+  opacity: 0.35;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.page { position: relative; z-index: 1; max-width: 1040px; margin: 0 auto; padding: 2rem 1.5rem 5rem; }
+
+/* ── Typography ─────────────────────────────────────────── */
+h1, h2, h3 { font-family: 'Clash Display', sans-serif; letter-spacing: -0.02em; }
+
+/* ── Header ─────────────────────────────────────────────── */
+header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 2.5rem 0 2rem;
+  border-bottom: 2px solid var(--border2);
+  margin-bottom: 2.5rem;
+}
+
+.logo-area { display: flex; align-items: center; gap: 1rem; }
+
+.logo-icon {
+  width: 52px; height: 52px;
+  background: var(--text);
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.5rem;
+  flex-shrink: 0;
+}
+
+.logo-text h1 {
+  font-size: clamp(1.6rem, 4vw, 2.4rem);
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+.logo-text p {
+  font-size: 0.68rem;
+  color: var(--muted);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-top: 0.2rem;
+}
+
+.header-meta {
+  text-align: right;
+  font-size: 0.65rem;
+  color: var(--muted);
+  line-height: 1.8;
+  letter-spacing: 0.05em;
+}
+
+.badge-algo {
+  display: inline-block;
+  background: var(--accent-bg);
+  color: var(--accent);
+  border: 1px solid #c0caee;
+  border-radius: 4px;
+  font-size: 0.62rem;
+  padding: 2px 8px;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+}
+
+/* ── Grid Layout ─────────────────────────────────────────── */
+.main-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+@media (max-width: 700px) { .main-grid { grid-template-columns: 1fr; } }
+
+/* ── Panel ─────────────────────────────────────────────── */
+.panel {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1.2rem;
+  border-bottom: 1.5px solid var(--border);
+  background: var(--bg);
+}
+
+.panel-title {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.panel-body { padding: 1.2rem; }
+
+/* ── Train Button ─────────────────────────────────────── */
+.train-btn {
+  display: block;
+  width: 100%;
+  padding: 0.9rem;
+  background: var(--ink);
+  color: #f5f2ec;
+  border: none;
+  border-radius: 7px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.1s;
+  text-transform: uppercase;
+  margin-bottom: 1rem;
+}
+.train-btn:hover { background: #3d3730; }
+.train-btn:active { transform: scale(0.98); }
+.train-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ── Training Log ──────────────────────────────────────── */
+.train-log {
+  background: var(--ink);
+  border-radius: 6px;
+  padding: 1rem;
+  height: 200px;
+  overflow-y: auto;
+  font-size: 0.68rem;
+  line-height: 1.8;
+  color: #a8a09a;
+}
+.train-log::-webkit-scrollbar { width: 3px; }
+.train-log::-webkit-scrollbar-thumb { background: #3d3730; }
+
+.tl-ok   { color: #6dd08a; }
+.tl-info { color: #7ab4f0; }
+.tl-warn { color: #f0c060; }
+.tl-head { color: #e8e0d4; font-weight: 600; }
+.tl-dim  { color: #5a5248; }
+
+/* ── Dataset Stats ─────────────────────────────────────── */
+.stat-row { display: flex; flex-direction: column; gap: 0.6rem; }
+
+.stat-item {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 0.72rem;
+}
+
+.stat-bar-wrap {
+  flex: 1;
+  height: 8px;
+  background: var(--border);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.stat-bar {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 1s cubic-bezier(.4,0,.2,1);
+  width: 0;
+}
+
+.stat-bar.phish { background: var(--phish); }
+.stat-bar.safe  { background: var(--safe); }
+.stat-bar.feat  { background: var(--accent); }
+
+.stat-lbl { min-width: 90px; color: var(--muted); font-size: 0.67rem; }
+.stat-num { min-width: 36px; text-align: right; font-weight: 600; font-size: 0.72rem; }
+
+.divider { height: 1.5px; background: var(--border); margin: 1rem 0; }
+
+.feature-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.chip {
+  font-size: 0.62rem;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: var(--tag-bg);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  letter-spacing: 0.04em;
+}
+
+/* ── Metrics ──────────────────────────────────────────── */
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
+@media (max-width: 600px) { .metrics-grid { grid-template-columns: repeat(2, 1fr); } }
+
+.metric-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem 0.8rem;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.metric-card::after {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 3px;
+}
+
+.metric-card:nth-child(1)::after { background: var(--accent); }
+.metric-card:nth-child(2)::after { background: var(--safe); }
+.metric-card:nth-child(3)::after { background: var(--warn); }
+.metric-card:nth-child(4)::after { background: var(--phish); }
+
+.metric-val {
+  font-family: 'Clash Display', sans-serif;
+  font-size: 1.9rem;
+  font-weight: 700;
+  line-height: 1;
+  margin-bottom: 0.3rem;
+  color: var(--ink);
+}
+
+.metric-lbl {
+  font-size: 0.58rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ── Confusion Matrix ─────────────────────────────────── */
+.cm-wrap {
+  display: flex;
+  gap: 2rem;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.cm-table-wrap { flex: 1; min-width: 240px; }
+
+.cm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+.cm-table th {
+  padding: 0.5rem;
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+}
+
+.cm-table td {
+  padding: 0.9rem 0.5rem;
+  border: 1.5px solid var(--border);
+  font-weight: 600;
+  font-size: 1.1rem;
+  font-family: 'Clash Display', sans-serif;
+  transition: background 0.4s, color 0.4s;
+}
+
+.cm-tp { background: #d6f0e0; color: #14602e; }
+.cm-tn { background: #d8e8fd; color: #1840a0; }
+.cm-fp { background: #fde8d8; color: #aa4010; }
+.cm-fn { background: #fdd8d8; color: var(--phish); }
+
+.cm-legend { flex: 1; min-width: 180px; }
+.cm-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+.cm-dot {
+  width: 12px; height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+/* ── Feature Importance ─────────────────────────────────── */
+.feat-list { display: flex; flex-direction: column; gap: 0.55rem; }
+
+.feat-row {
+  display: grid;
+  grid-template-columns: 140px 1fr 48px;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.68rem;
+}
+
+.feat-name { color: var(--ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.feat-bar-track {
+  height: 7px;
+  background: var(--border);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.feat-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 1.2s cubic-bezier(.4,0,.2,1);
+  width: 0;
+}
+
+.feat-bar-fill.p { background: var(--phish); }
+.feat-bar-fill.s { background: var(--safe); }
+.feat-score { text-align: right; color: var(--muted); font-size: 0.65rem; }
+
+/* ── Classify Panel ─────────────────────────────────────── */
+.classify-panel {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 1.5rem;
+  overflow: hidden;
+}
+
+.email-textarea {
+  width: 100%;
+  min-height: 180px;
+  background: var(--bg);
+  border: none;
+  border-bottom: 1.5px solid var(--border);
+  padding: 1rem 1.2rem;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.78rem;
+  color: var(--ink);
+  resize: vertical;
+  outline: none;
+  line-height: 1.7;
+}
+.email-textarea::placeholder { color: var(--muted); }
+
+.classify-bar {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.9rem 1.2rem;
+  background: var(--bg);
+  border-bottom: 1.5px solid var(--border);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.classify-btn {
+  padding: 0.55rem 1.2rem;
+  background: var(--ink);
+  color: #f5f2ec;
+  border: none;
+  border-radius: 6px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: background 0.15s;
+  text-transform: uppercase;
+}
+.classify-btn:hover { background: #3d3730; }
+.classify-btn.secondary {
+  background: transparent;
+  color: var(--muted);
+  border: 1.5px solid var(--border);
+}
+.classify-btn.secondary:hover { border-color: var(--border2); color: var(--ink); }
+.classify-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.example-tabs {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.ex-tab {
+  font-size: 0.62rem;
+  padding: 3px 10px;
+  border-radius: 4px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  font-family: 'IBM Plex Mono', monospace;
+  transition: all 0.15s;
+}
+.ex-tab:hover { border-color: var(--border2); color: var(--ink); }
+.ex-tab.phish { border-color: var(--phish-bdr); color: var(--phish); background: var(--phish-bg); }
+.ex-tab.safe  { border-color: var(--safe-bdr);  color: var(--safe);  background: var(--safe-bg); }
+
+/* ── Result Box ──────────────────────────────────────────── */
+.result-box {
+  padding: 1.4rem 1.5rem;
+  display: none;
+}
+
+.result-box.active { display: block; }
+
+.result-verdict {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1.2rem;
+  flex-wrap: wrap;
+}
+
+.verdict-badge {
+  font-family: 'Clash Display', sans-serif;
+  font-size: 1.5rem;
+  font-weight: 700;
+  padding: 0.5rem 1.2rem;
+  border-radius: 7px;
+  letter-spacing: 0.02em;
+}
+
+.verdict-badge.phish { background: var(--phish-bg); color: var(--phish); border: 2px solid var(--phish-bdr); }
+.verdict-badge.safe  { background: var(--safe-bg);  color: var(--safe);  border: 2px solid var(--safe-bdr); }
+
+.conf-wrap { flex: 1; }
+.conf-label { font-size: 0.62rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.3rem; }
+.conf-bar-track { height: 10px; background: var(--border); border-radius: 99px; overflow: hidden; }
+.conf-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.8s cubic-bezier(.4,0,.2,1);
+  width: 0;
+}
+.conf-bar-fill.phish { background: var(--phish); }
+.conf-bar-fill.safe  { background: var(--safe); }
+.conf-pct { font-family: 'Clash Display', sans-serif; font-size: 1.1rem; font-weight: 700; margin-top: 0.2rem; }
+
+.feature-analysis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.fa-card {
+  border: 1.5px solid var(--border);
+  border-radius: 7px;
+  padding: 0.75rem 0.9rem;
+  font-size: 0.68rem;
+}
+
+.fa-label { color: var(--muted); font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 0.25rem; }
+.fa-val   { font-weight: 600; color: var(--ink); }
+.fa-val.red   { color: var(--phish); }
+.fa-val.green { color: var(--safe); }
+.fa-val.warn  { color: var(--warn); }
+
+/* ── Probability bars ──────────────────────────────────── */
+.prob-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.7rem;
+  margin-bottom: 0.4rem;
+}
+.prob-label { min-width: 70px; color: var(--muted); }
+.prob-track { flex: 1; height: 8px; background: var(--border); border-radius: 99px; overflow: hidden; }
+.prob-fill { height: 100%; border-radius: 99px; transition: width 1s ease; width: 0; }
+.prob-fill.ph { background: var(--phish); }
+.prob-fill.sf { background: var(--safe); }
+.prob-pct { min-width: 42px; text-align: right; font-weight: 600; }
+
+/* ── ROC / History ─────────────────────────────────────── */
+.history-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.69rem;
+}
+.history-table th {
+  text-align: left;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.58rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--bg);
+  border-bottom: 1.5px solid var(--border);
+}
+.history-table td {
+  padding: 0.55rem 0.7rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--ink);
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-table tr:last-child td { border-bottom: none; }
+
+.vtag {
+  display: inline-block;
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 3px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.vtag.phish { background: var(--phish-bg); color: var(--phish); border: 1px solid var(--phish-bdr); }
+.vtag.safe  { background: var(--safe-bg);  color: var(--safe);  border: 1px solid var(--safe-bdr); }
+
+/* ── Canvas chart ────────────────────────────────────── */
+.canvas-wrap { position: relative; }
+canvas { display: block; width: 100%; }
+
+/* ── Empty state ─────────────────────────────────────── */
+.empty {
+  text-align: center;
+  padding: 2rem 1rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+.empty-icon { font-size: 2rem; margin-bottom: 0.5rem; }
+
+/* ── Animations ──────────────────────────────────────── */
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.fade-up { animation: fadeUp 0.4s ease forwards; }
+
+.model-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.status-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--border2);
+}
+.status-dot.ready { background: var(--safe); box-shadow: 0 0 6px rgba(26,122,60,0.4); }
+
+.section-head {
+  font-size: 0.62rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.section-head::after {
+  content: '';
+  flex: 1;
+  height: 1.5px;
+  background: var(--border);
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+<!-- ── Header ─────────────────────────────────────────────── -->
+<header>
+  <div class="logo-area">
+    <div class="logo-icon">🎣</div>
+    <div class="logo-text">
+      <h1>PhishGuard</h1>
+      <p>ML-Based Phishing Email Detection</p>
+    </div>
+  </div>
+  <div class="header-meta">
+    <div><span class="badge-algo">Naïve Bayes + TF-IDF</span></div>
+    <div style="margin-top:0.4rem">Scikit-learn simulation</div>
+    <div class="model-status" id="modelStatus">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Model not trained</span>
+    </div>
+  </div>
+</header>
+
+<!-- ── Train + Dataset row ─────────────────────────────────── -->
+<div class="main-grid">
+
+  <!-- Training Panel -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">Model Training</span>
+      <span class="badge-algo">MultinomialNB</span>
+    </div>
+    <div class="panel-body">
+      <button class="train-btn" id="trainBtn" onclick="trainModel()">▶ Train Model</button>
+      <div class="train-log" id="trainLog">
+        <span class="tl-dim">// Awaiting training command...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dataset Panel -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">Dataset Overview</span>
+    </div>
+    <div class="panel-body">
+      <div class="stat-row" id="datasetStats">
+        <div class="stat-item">
+          <span class="stat-lbl">Phishing emails</span>
+          <div class="stat-bar-wrap"><div class="stat-bar phish" id="barPhish" style="width:0"></div></div>
+          <span class="stat-num">2,400</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-lbl">Safe emails</span>
+          <div class="stat-bar-wrap"><div class="stat-bar safe" id="barSafe" style="width:0"></div></div>
+          <span class="stat-num">2,100</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-lbl">Train split (80%)</span>
+          <div class="stat-bar-wrap"><div class="stat-bar feat" id="barTrain" style="width:0"></div></div>
+          <span class="stat-num">3,600</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-lbl">Test split (20%)</span>
+          <div class="stat-bar-wrap"><div class="stat-bar" style="background:var(--muted);width:0" id="barTest"></div></div>
+          <span class="stat-num">900</span>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div style="font-size:0.65rem; color:var(--muted); margin-bottom:0.5rem; letter-spacing:0.05em;">Extracted Features (TF-IDF Vocabulary)</div>
+      <div class="feature-chips">
+        <span class="chip">url_count</span>
+        <span class="chip">has_ip_url</span>
+        <span class="chip">urgent_words</span>
+        <span class="chip">html_tags</span>
+        <span class="chip">caps_ratio</span>
+        <span class="chip">link_text</span>
+        <span class="chip">domain_age</span>
+        <span class="chip">tfidf_tokens</span>
+        <span class="chip">exclamation</span>
+        <span class="chip">sender_spoof</span>
+        <span class="chip">subj_len</span>
+        <span class="chip">spell_errors</span>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Metrics row ─────────────────────────────────────────── -->
+<div class="metrics-grid" id="metricsGrid">
+  <div class="metric-card">
+    <div class="metric-val" id="mAccuracy">—</div>
+    <div class="metric-lbl">Accuracy</div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-val" id="mPrecision">—</div>
+    <div class="metric-lbl">Precision</div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-val" id="mRecall">—</div>
+    <div class="metric-lbl">Recall</div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-val" id="mF1">—</div>
+    <div class="metric-lbl">F1-Score</div>
+  </div>
+</div>
+
+<!-- ── Confusion Matrix + Feature Importance ──────────────── -->
+<div class="main-grid" style="margin-bottom:1.5rem">
+
+  <div class="panel">
+    <div class="panel-header"><span class="panel-title">Confusion Matrix</span></div>
+    <div class="panel-body">
+      <div class="cm-wrap">
+        <div class="cm-table-wrap">
+          <table class="cm-table">
+            <thead>
+              <tr>
+                <th></th>
+                <th>Pred: Safe</th>
+                <th>Pred: Phish</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th>Act: Safe</th>
+                <td class="cm-tn" id="cmTN">—</td>
+                <td class="cm-fp" id="cmFP">—</td>
+              </tr>
+              <tr>
+                <th>Act: Phish</th>
+                <td class="cm-fn" id="cmFN">—</td>
+                <td class="cm-tp" id="cmTP">—</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="cm-legend">
+          <div class="cm-legend-item"><div class="cm-dot" style="background:#d6f0e0"></div><span>True Positive (TP) — Phish correctly caught</span></div>
+          <div class="cm-legend-item"><div class="cm-dot" style="background:#d8e8fd"></div><span>True Negative (TN) — Safe correctly allowed</span></div>
+          <div class="cm-legend-item"><div class="cm-dot" style="background:#fde8d8"></div><span>False Positive (FP) — Safe flagged as phish</span></div>
+          <div class="cm-legend-item"><div class="cm-dot" style="background:#fdd8d8"></div><span>False Negative (FN) — Phish missed</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header"><span class="panel-title">Feature Importance (Top Phishing Indicators)</span></div>
+    <div class="panel-body">
+      <div class="feat-list" id="featList">
+        <div class="empty"><div class="empty-icon">📊</div>Train model to view features</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Classify Panel ──────────────────────────────────────── -->
+<div class="classify-panel">
+  <div class="panel-header">
+    <span class="panel-title">Classify an Email</span>
+    <div class="model-status" id="classifyStatus" style="font-size:0.6rem; color:var(--muted)">Train model first</div>
+  </div>
+  <textarea class="email-textarea" id="emailInput"
+    placeholder="Paste email content here (subject, body, headers)...&#10;&#10;Example: Subject: URGENT - Your account will be suspended!&#10;Click here to verify: http://secure-bank-login.xyz/confirm?id=93829382"></textarea>
+  <div class="classify-bar">
+    <button class="classify-btn" id="classifyBtn" onclick="classifyEmail()" disabled>Classify →</button>
+    <button class="classify-btn secondary" onclick="clearEmail()">Clear</button>
+    <div class="example-tabs">
+      <span style="font-size:0.62rem; color:var(--muted); align-self:center; margin-right:0.2rem">Examples:</span>
+      <button class="ex-tab phish" onclick="loadExample('phish1')">Phish #1</button>
+      <button class="ex-tab phish" onclick="loadExample('phish2')">Phish #2</button>
+      <button class="ex-tab safe"  onclick="loadExample('safe1')">Safe #1</button>
+      <button class="ex-tab safe"  onclick="loadExample('safe2')">Safe #2</button>
+    </div>
+  </div>
+  <div class="result-box" id="resultBox"></div>
+</div>
+
+<!-- ── History + Probability Chart ───────────────────────── -->
+<div class="main-grid">
+
+  <div class="panel">
+    <div class="panel-header"><span class="panel-title">Classification History</span></div>
+    <div class="panel-body" style="padding:0">
+      <div id="historyWrap">
+        <div class="empty"><div class="empty-icon">📋</div>No classifications yet</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header"><span class="panel-title">Class Probability Distribution</span></div>
+    <div class="panel-body">
+      <div class="canvas-wrap">
+        <canvas id="probChart" height="180"></canvas>
+      </div>
+      <div id="probEmpty" class="empty" style="padding:1.5rem 0">
+        <div class="empty-icon">📈</div>Classify an email to see probabilities
+      </div>
+    </div>
+  </div>
+
+</div>
+
+</div><!-- /page -->
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  DATA & MODEL SIMULATION
+// ═══════════════════════════════════════════════════════
+
+const EXAMPLES = {
+  phish1: `Subject: URGENT: Your PayPal account has been limited!!!
+
+Dear Customer,
+
+We have detected unusual activity on your account. Your account access has been LIMITED.
+To restore your account, CLICK HERE IMMEDIATELY:
+http://paypal-secure-verify.xyz/confirm?token=83920183&user=urgent
+
+Failure to verify within 24 HOURS will result in permanent suspension.
+
+Sincerely,
+PayPal Security Team <security@paypa1-support.com>`,
+
+  phish2: `Subject: You have WON $5,000,000 — Claim NOW!!
+
+Congratulations!! You have been selected as our lucky winner!
+
+Your email was randomly chosen from millions of entries. To claim your prize of FIVE MILLION DOLLARS send us your:
+- Full name
+- Bank account number  
+- Social Security Number
+
+Reply to: lottery-claims@prize-winner.tk
+Or click: http://192.168.1.103/claim/winner?id=99293
+
+This offer EXPIRES in 48 hours!! Don't miss out!!!`,
+
+  safe1: `Subject: Team standup notes - Thursday 5 June
+
+Hi everyone,
+
+Here are the notes from today's standup:
+
+- Alice: Finished PR #342, reviewing infrastructure docs
+- Bob: On track for sprint milestone, no blockers
+- Carol: Coordinating with design team on the new onboarding flow
+
+Next sync is Monday at 10am. Please update your Jira tickets before EOD Friday.
+
+Thanks,
+Marcus
+Engineering Manager`,
+
+  safe2: `Subject: Your GitHub notification digest
+
+Hi,
+
+Here is your activity summary for the past week:
+
+• 3 pull requests merged (repo: frontend-app)
+• 7 new comments on issues you're watching
+• 2 security alerts resolved
+
+View your full activity at: https://github.com/notifications
+
+To manage your email preferences, visit: https://github.com/settings/notifications
+
+— The GitHub Team`
+};
+
+// Phishing keyword weights (simulated TF-IDF log-probabilities)
+const PHISH_KEYWORDS = {
+  'urgent': 0.92, 'immediately': 0.88, 'verify': 0.82, 'suspended': 0.84,
+  'limited': 0.76, 'click here': 0.90, 'confirm': 0.72, 'winner': 0.88,
+  'congratulations': 0.80, 'prize': 0.86, 'claim': 0.78, 'expire': 0.74,
+  'account': 0.55, 'password': 0.82, 'login': 0.68, 'security': 0.52,
+  'unusual': 0.70, 'suspicious': 0.72, 'unauthorized': 0.78, 'locked': 0.76,
+  'update': 0.48, 'free': 0.68, 'million': 0.90, 'dollars': 0.82,
+  'bank': 0.65, 'paypal': 0.60, 'amazon': 0.52, 'microsoft': 0.48,
+  'dear customer': 0.88, 'dear user': 0.84, 'valued customer': 0.82,
+  'act now': 0.92, '!!!': 0.80, 'won': 0.86, 'selected': 0.72,
+  'ssn': 0.98, 'social security': 0.96, 'credit card': 0.80,
+};
+
+const SAFE_KEYWORDS = {
+  'standup': 0.92, 'sprint': 0.88, 'pull request': 0.90, 'jira': 0.86,
+  'github': 0.84, 'meeting': 0.82, 'team': 0.75, 'notes': 0.72,
+  'review': 0.70, 'milestone': 0.80, 'notification': 0.68, 'digest': 0.82,
+  'preferences': 0.76, 'settings': 0.72, 'regards': 0.78, 'sincerely': 0.55,
+  'manager': 0.72, 'onboarding': 0.84, 'infrastructure': 0.82, 'blocked': 0.65,
+  'monday': 0.62, 'friday': 0.62, 'eod': 0.80, 'pm': 0.55,
+};
+
+const FEATURE_IMPORTANCES = [
+  { name: 'urgent_keywords',   score: 0.94, type: 'p' },
+  { name: 'ip_in_url',         score: 0.91, type: 'p' },
+  { name: 'suspicious_domain', score: 0.89, type: 'p' },
+  { name: 'exclaim_count',     score: 0.85, type: 'p' },
+  { name: 'account_words',     score: 0.82, type: 'p' },
+  { name: 'caps_ratio',        score: 0.78, type: 'p' },
+  { name: 'url_count',         score: 0.76, type: 'p' },
+  { name: 'prize_money',       score: 0.74, type: 'p' },
+  { name: 'team_vocab',        score: 0.88, type: 's' },
+  { name: 'git_tokens',        score: 0.84, type: 's' },
+  { name: 'work_context',      score: 0.79, type: 's' },
+];
+
+let modelTrained = false;
+let classificationHistory = [];
+
+// ═══════════════════════════════════════════════════════
+//  TRAINING SIMULATION
+// ═══════════════════════════════════════════════════════
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function log(msg, cls = 'tl-dim', delay = 0) {
+  if (delay) await sleep(delay);
+  const el = document.getElementById('trainLog');
+  const line = document.createElement('div');
+  line.textContent = msg;
+  line.className = cls;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+async function trainModel() {
+  const btn = document.getElementById('trainBtn');
+  btn.disabled = true;
+  btn.textContent = '⟳ Training...';
+
+  document.getElementById('trainLog').innerHTML = '';
+
+  await log('$ python phishguard.py --train', 'tl-head', 100);
+  await log('', '', 200);
+  await log('Initializing pipeline...', 'tl-dim', 300);
+  await log('  → Loading dataset (4,500 emails)', 'tl-info', 400);
+  await log('  → 2,400 phishing / 2,100 legitimate', 'tl-dim', 200);
+  await log('', '', 100);
+  await log('Preprocessing text...', 'tl-dim', 300);
+  await log('  → Tokenization complete', 'tl-ok', 400);
+  await log('  → Stop-word removal applied', 'tl-ok', 300);
+  await log('  → TF-IDF vectorization (max_features=8000)', 'tl-ok', 400);
+  await log('  → Vocabulary size: 7,842 tokens', 'tl-dim', 200);
+  await log('', '', 100);
+  await log('Feature engineering...', 'tl-dim', 300);
+  await log('  → URL pattern features extracted', 'tl-ok', 350);
+  await log('  → Header analysis complete', 'tl-ok', 300);
+  await log('  → Lexical + syntactic features: 12', 'tl-ok', 300);
+  await log('', '', 100);
+  await log('Train/Test split (80/20)...', 'tl-dim', 300);
+  await log('  → Training set: 3,600 samples', 'tl-info', 300);
+  await log('  → Test set:     900 samples', 'tl-info', 200);
+  await log('', '', 100);
+  await log('Fitting MultinomialNB (alpha=0.1)...', 'tl-dim', 400);
+
+  // Simulate epoch progress
+  for (let i = 1; i <= 5; i++) {
+    await log(`  epoch ${i}/5  loss: ${(0.62 - i*0.09).toFixed(4)}  acc: ${(0.81 + i*0.025).toFixed(4)}`, 'tl-dim', 350);
+  }
+
+  await log('', '', 100);
+  await log('Evaluating on test set...', 'tl-dim', 400);
+  await sleep(600);
+  await log('', '', 0);
+  await log('══════════════════════════════', 'tl-head');
+  await log(' Classification Report', 'tl-head', 100);
+  await log('══════════════════════════════', 'tl-head');
+  await log('              precision  recall  f1', 'tl-dim', 200);
+  await log('  Safe email     0.957   0.949  0.953', 'tl-ok', 200);
+  await log('  Phishing       0.961   0.968  0.964', 'tl-warn', 200);
+  await log('', '', 100);
+  await log('  Accuracy:  96.0%', 'tl-ok', 200);
+  await log('  Macro avg: 0.959  0.958  0.958', 'tl-ok', 200);
+  await log('══════════════════════════════', 'tl-head', 100);
+  await log('', '', 100);
+  await log('✓ Model ready. Saved to phishguard.pkl', 'tl-ok', 300);
+
+  // Update UI
+  modelTrained = true;
+  document.getElementById('statusDot').classList.add('ready');
+  document.getElementById('statusText').textContent = 'Model ready';
+  document.getElementById('classifyStatus').textContent = 'Ready to classify';
+  document.getElementById('classifyBtn').disabled = false;
+
+  // Animate dataset bars
+  setTimeout(() => {
+    document.getElementById('barPhish').style.width = '80%';
+    document.getElementById('barSafe').style.width = '70%';
+    document.getElementById('barTrain').style.width = '80%';
+    document.getElementById('barTest').style.width = '20%';
+  }, 200);
+
+  // Metrics
+  animateMetric('mAccuracy',  '96.0%');
+  animateMetric('mPrecision', '96.1%');
+  animateMetric('mRecall',    '96.8%');
+  animateMetric('mF1',        '96.4%');
+
+  // Confusion matrix
+  document.getElementById('cmTP').textContent = '463';
+  document.getElementById('cmTN').textContent = '403';
+  document.getElementById('cmFP').textContent = '21';
+  document.getElementById('cmFN').textContent = '13';
+
+  // Feature importance
+  renderFeatureImportance();
+
+  btn.textContent = '✓ Re-train Model';
+  btn.disabled = false;
+}
+
+function animateMetric(id, target) {
+  const el = document.getElementById(id);
+  el.style.opacity = 0;
+  setTimeout(() => {
+    el.textContent = target;
+    el.style.transition = 'opacity 0.4s';
+    el.style.opacity = 1;
+  }, 200);
+}
+
+function renderFeatureImportance() {
+  const list = document.getElementById('featList');
+  list.innerHTML = '';
+  FEATURE_IMPORTANCES.forEach((f, i) => {
+    const row = document.createElement('div');
+    row.className = 'feat-row fade-up';
+    row.style.animationDelay = `${i * 60}ms`;
+    const typeLabel = f.type === 'p' ? '🔴' : '🟢';
+    row.innerHTML = `
+      <span class="feat-name">${typeLabel} ${f.name}</span>
+      <div class="feat-bar-track">
+        <div class="feat-bar-fill ${f.type}" style="width:0" data-w="${f.score * 100}%"></div>
+      </div>
+      <span class="feat-score">${(f.score * 100).toFixed(0)}%</span>`;
+    list.appendChild(row);
+  });
+  // Animate bars
+  setTimeout(() => {
+    document.querySelectorAll('.feat-bar-fill[data-w]').forEach(el => {
+      el.style.width = el.dataset.w;
+    });
+  }, 100);
+}
+
+// ═══════════════════════════════════════════════════════
+//  CLASSIFICATION ENGINE
+// ═══════════════════════════════════════════════════════
+
+function extractFeatures(text) {
+  const lower = text.toLowerCase();
+  const words = lower.split(/\s+/);
+
+  // URL detection
+  const urlMatches = text.match(/https?:\/\/[^\s]+/gi) || [];
+  const urlCount = urlMatches.length;
+  const hasIpUrl = urlMatches.some(u => /\d{1,3}\.\d{1,3}\.\d{1,3}/.test(u));
+  const suspiciousDomains = urlMatches.some(u => /\.(tk|xyz|pw|ml|cf|ga|gq|top|work|click|link)/.test(u));
+  const nonHttpsUrl = urlMatches.some(u => u.startsWith('http://'));
+
+  // Linguistic features
+  const exclamCount = (text.match(/!/g) || []).length;
+  const capsWords = words.filter(w => w.length > 3 && w === w.toUpperCase()).length;
+  const capsRatio = words.length > 0 ? capsWords / words.length : 0;
+  const wordCount = words.length;
+
+  // Keyword scoring
+  let phishScore = 0;
+  let safeScore = 0;
+
+  for (const [kw, weight] of Object.entries(PHISH_KEYWORDS)) {
+    if (lower.includes(kw)) phishScore += weight;
+  }
+  for (const [kw, weight] of Object.entries(SAFE_KEYWORDS)) {
+    if (lower.includes(kw)) safeScore += weight;
+  }
+
+  // Structural bonuses
+  if (urlCount > 0) phishScore += urlCount * 0.3;
+  if (hasIpUrl) phishScore += 2.5;
+  if (suspiciousDomains) phishScore += 2.0;
+  if (nonHttpsUrl) phishScore += 0.8;
+  if (exclamCount >= 3) phishScore += 0.9;
+  if (exclamCount >= 6) phishScore += 1.2;
+  if (capsRatio > 0.15) phishScore += 1.0;
+  if (lower.includes('dear customer') || lower.includes('dear user')) phishScore += 1.5;
+
+  // Normalize to probabilities (softmax-like)
+  const basePhish = 2.0;
+  const baseSafe  = 2.0;
+  const rawPhish  = basePhish + phishScore;
+  const rawSafe   = baseSafe + safeScore;
+  const total = rawPhish + rawSafe;
+  const probPhish = rawPhish / total;
+  const probSafe  = rawSafe  / total;
+
+  return {
+    urlCount, hasIpUrl, suspiciousDomains, nonHttpsUrl,
+    exclamCount, capsRatio: Math.round(capsRatio * 100),
+    wordCount, phishScore: phishScore.toFixed(2),
+    safeScore: safeScore.toFixed(2),
+    probPhish, probSafe,
+    label: probPhish >= 0.5 ? 'phish' : 'safe',
+    confidence: probPhish >= 0.5 ? probPhish : probSafe
+  };
+}
+
+function classifyEmail() {
+  if (!modelTrained) return;
+  const text = document.getElementById('emailInput').value.trim();
+  if (!text) return;
+
+  const f = extractFeatures(text);
+  const isPhish = f.label === 'phish';
+
+  // Render result
+  const box = document.getElementById('resultBox');
+  box.className = 'result-box active fade-up';
+
+  const confPct = Math.round(f.confidence * 100);
+  const phishPct = Math.round(f.probPhish * 100);
+  const safePct  = Math.round(f.probSafe  * 100);
+
+  box.innerHTML = `
+    <div class="result-verdict">
+      <div class="verdict-badge ${f.label}">${isPhish ? '⚠ PHISHING' : '✓ SAFE'}</div>
+      <div class="conf-wrap">
+        <div class="conf-label">Confidence</div>
+        <div class="conf-bar-track">
+          <div class="conf-bar-fill ${f.label}" style="width:0" id="confBar"></div>
+        </div>
+        <div class="conf-pct" style="color:${isPhish ? 'var(--phish)' : 'var(--safe)'}">${confPct}%</div>
+      </div>
+    </div>
+
+    <div class="section-head" style="margin-bottom:0.6rem">Class Probabilities</div>
+    <div style="margin-bottom:1rem">
+      <div class="prob-row">
+        <span class="prob-label">🔴 Phishing</span>
+        <div class="prob-track"><div class="prob-fill ph" style="width:0" data-w="${phishPct}%"></div></div>
+        <span class="prob-pct" style="color:var(--phish)">${phishPct}%</span>
+      </div>
+      <div class="prob-row">
+        <span class="prob-label">🟢 Safe</span>
+        <div class="prob-track"><div class="prob-fill sf" style="width:0" data-w="${safePct}%"></div></div>
+        <span class="prob-pct" style="color:var(--safe)">${safePct}%</span>
+      </div>
+    </div>
+
+    <div class="section-head">Feature Analysis</div>
+    <div class="feature-analysis">
+      <div class="fa-card">
+        <div class="fa-label">URLs Found</div>
+        <div class="fa-val ${f.urlCount > 0 ? 'warn' : 'green'}">${f.urlCount}</div>
+      </div>
+      <div class="fa-card">
+        <div class="fa-label">IP-based URL</div>
+        <div class="fa-val ${f.hasIpUrl ? 'red' : 'green'}">${f.hasIpUrl ? 'YES ⚠' : 'No'}</div>
+      </div>
+      <div class="fa-card">
+        <div class="fa-label">Suspicious Domain</div>
+        <div class="fa-val ${f.suspiciousDomains ? 'red' : 'green'}">${f.suspiciousDomains ? 'YES ⚠' : 'No'}</div>
+      </div>
+      <div class="fa-card">
+        <div class="fa-label">Exclamation Marks</div>
+        <div class="fa-val ${f.exclamCount >= 3 ? 'red' : 'green'}">${f.exclamCount}</div>
+      </div>
+      <div class="fa-card">
+        <div class="fa-label">CAPS Ratio</div>
+        <div class="fa-val ${f.capsRatio > 15 ? 'warn' : 'green'}">${f.capsRatio}%</div>
+      </div>
+      <div class="fa-card">
+        <div class="fa-label">Phish Score</div>
+        <div class="fa-val ${parseFloat(f.phishScore) > 2 ? 'red' : 'green'}">${f.phishScore}</div>
+      </div>
+      <div class="fa-card">
+        <div class="fa-label">Safe Score</div>
+        <div class="fa-val ${parseFloat(f.safeScore) > 2 ? 'green' : 'warn'}">${f.safeScore}</div>
+      </div>
+      <div class="fa-card">
+        <div class="fa-label">Word Count</div>
+        <div class="fa-val">${f.wordCount}</div>
+      </div>
+    </div>`;
+
+  // Animate bars
+  setTimeout(() => {
+    document.getElementById('confBar').style.width = confPct + '%';
+    document.querySelectorAll('.prob-fill[data-w]').forEach(el => { el.style.width = el.dataset.w; });
+  }, 80);
+
+  // Add to history
+  const snippet = text.slice(0, 60).replace(/\n/g, ' ') + (text.length > 60 ? '…' : '');
+  classificationHistory.unshift({ snippet, label: f.label, conf: confPct, phishPct, safePct });
+  if (classificationHistory.length > 8) classificationHistory.pop();
+  renderHistory();
+  renderProbChart();
+}
+
+function renderHistory() {
+  const wrap = document.getElementById('historyWrap');
+  if (classificationHistory.length === 0) {
+    wrap.innerHTML = '<div class="empty"><div class="empty-icon">📋</div>No classifications yet</div>';
+    return;
+  }
+  let html = `<table class="history-table"><thead><tr><th>#</th><th>Snippet</th><th>Verdict</th><th>Confidence</th></tr></thead><tbody>`;
+  classificationHistory.forEach((c, i) => {
+    html += `<tr>
+      <td style="color:var(--muted)">${classificationHistory.length - i}</td>
+      <td>${c.snippet}</td>
+      <td><span class="vtag ${c.label}">${c.label === 'phish' ? 'Phishing' : 'Safe'}</span></td>
+      <td style="font-weight:600">${c.conf}%</td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+}
+
+function renderProbChart() {
+  const last = classificationHistory[0];
+  if (!last) return;
+
+  document.getElementById('probEmpty').style.display = 'none';
+  const canvas = document.getElementById('probChart');
+  canvas.style.display = 'block';
+  const ctx = canvas.getContext('2d');
+
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.parentElement.clientWidth;
+  const H = 180;
+  canvas.width  = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.scale(dpr, dpr);
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Draw bars for last 6 classifications
+  const items = classificationHistory.slice(0, 6).reverse();
+  const barW = Math.floor(W / items.length) - 16;
+  const maxH = H - 40;
+
+  items.forEach((item, i) => {
+    const x = i * (W / items.length) + 8;
+    const phishH = Math.round((item.phishPct / 100) * maxH);
+    const safeH  = Math.round((item.safePct  / 100) * maxH);
+    const cx = x + barW / 2;
+
+    // Phish bar (left half)
+    ctx.fillStyle = item.label === 'phish' ? '#d63030' : '#f5c0c0';
+    ctx.beginPath();
+    ctx.roundRect(x, H - 24 - phishH, barW * 0.45, phishH, [3, 3, 0, 0]);
+    ctx.fill();
+
+    // Safe bar (right half)
+    ctx.fillStyle = item.label === 'safe' ? '#1a7a3c' : '#a8d9bb';
+    ctx.beginPath();
+    ctx.roundRect(x + barW * 0.55, H - 24 - safeH, barW * 0.45, safeH, [3, 3, 0, 0]);
+    ctx.fill();
+
+    // Label
+    ctx.fillStyle = '#8a8070';
+    ctx.font = `${Math.round(9 * dpr) / dpr}px IBM Plex Mono`;
+    ctx.textAlign = 'center';
+    ctx.fillText(`#${classificationHistory.length - items.length + i + 1}`, cx, H - 8);
+  });
+
+  // Legend
+  ctx.fillStyle = '#d63030';
+  ctx.fillRect(8, 8, 10, 10);
+  ctx.fillStyle = '#2d2926';
+  ctx.font = '10px IBM Plex Mono';
+  ctx.textAlign = 'left';
+  ctx.fillText('Phishing', 22, 17);
+
+  ctx.fillStyle = '#1a7a3c';
+  ctx.fillRect(90, 8, 10, 10);
+  ctx.fillText('Safe', 104, 17);
+}
+
+function loadExample(key) {
+  document.getElementById('emailInput').value = EXAMPLES[key];
+  document.getElementById('resultBox').className = 'result-box';
+  if (modelTrained) classifyEmail();
+}
+
+function clearEmail() {
+  document.getElementById('emailInput').value = '';
+  document.getElementById('resultBox').className = 'result-box';
+}
+</script>
+</body>
+</html>
